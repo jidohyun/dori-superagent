@@ -11,6 +11,7 @@ export const REVIEWER_TOOLS = "read,grep,find,ls";
  * checkout. The caller removes the directory.
  */
 export async function reviewSandbox(d: Deps, repo: string, number: number, sha: string): Promise<string> {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`refusing to fetch head ${JSON.stringify(sha)}: not a commit sha`);
   const parent = join(d.store.root, "review-sandbox");
   mkdirSync(parent, { recursive: true });
   const dir = mkdtempSync(join(parent, `${repo.replace("/", "__")}_${number}-`));
@@ -24,7 +25,10 @@ export async function reviewSandbox(d: Deps, repo: string, number: number, sha: 
     writeFileSync(join(dir, "pr.diff"), await run("gh", ["pr", "diff", String(number), "--repo", repo]));
     const checkout = join(dir, "repo");
     await run("git", ["init", "-q", checkout]);
-    await run("git", ["-C", checkout, "fetch", "-q", "--depth", "1", `https://github.com/${repo}.git`, sha]);
+    // gh's own login and host, so the fetch works wherever the gh calls above did (SSH-set-up gh, GitHub Enterprise).
+    const host = process.env["GH_HOST"] || "github.com";
+    const auth = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
+    await run("git", [...auth, "-C", checkout, "fetch", "-q", "--depth", "1", `https://${host}/${repo}.git`, sha]);
     await run("git", ["-C", checkout, "checkout", "-q", "--detach", sha]);
     return dir;
   } catch (e) {
