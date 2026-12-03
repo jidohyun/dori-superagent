@@ -117,12 +117,18 @@ test("watched threads deliver other agents and exclude self identities and house
     { ts: "3006.000100", user: "U_OWNER", subtype: "message_changed", text: "edit" },
     { ts: "3007.000100", user: "U_OWNER", subtype: "channel_join", text: "join" },
     { ts: "3008.000100", bot_id: "B1", subtype: "bot_message", text: "no user" },
+    { ts: "3009.000100", user: "U_OWNER", subtype: "thread_broadcast", text: "broadcast reply" },
+    { ts: "3010.000100", user: "U_OWNER", subtype: "file_share", text: "screenshot" },
+    { ts: "3011.000100", user: "U_OWNER", subtype: "me_message", text: "action" },
   );
   const got = await pollSlackInbound(slack, ledger, identity);
   expect(got.map((g) => [g.source, g.ts, g.user])).toEqual([
     ["own-thread", "3000.000100", "U_OWNER"],
     ["own-thread", "3001.000100", "U_BOT"],
     ["own-thread", "3002.000100", "U_BOT"],
+    ["own-thread", "3009.000100", "U_OWNER"],
+    ["own-thread", "3010.000100", "U_OWNER"],
+    ["own-thread", "3011.000100", "U_OWNER"],
   ]);
   expect(await pollSlackInbound(slack, ledger, identity)).toEqual([]);
 });
@@ -141,6 +147,9 @@ test("unread replies from the threads view and DMs with unreads are surfaced, ea
         { ts: "15.1", thread_ts: "10.1", user: "U_ALIAS", bot_id: "B_SELF", text: "my bot" },
         { ts: "16.1", thread_ts: "10.1", user: "U_ALIAS", app_id: "A_SELF", text: "my app" },
         { ts: "17.1", thread_ts: "10.1", user: "U_TEAM", subtype: "message_deleted", text: "deleted" },
+        { ts: "18.1", thread_ts: "10.1", user: "U_TEAM", subtype: "thread_broadcast", text: "broadcast" },
+        { ts: "19.1", thread_ts: "10.1", user: "U_TEAM", subtype: "file_share", text: "file" },
+        { ts: "20.1", thread_ts: "10.1", user: "U_TEAM", subtype: "me_message", text: "action" },
       ],
     },
   ];
@@ -157,6 +166,9 @@ test("unread replies from the threads view and DMs with unreads are surfaced, ea
     "threads-view:C3:11.1",
     "threads-view:C3:13.1",
     "threads-view:C3:14.1",
+    "threads-view:C3:18.1",
+    "threads-view:C3:19.1",
+    "threads-view:C3:20.1",
     "unread:D1:",
     "unread:C8:",
   ]);

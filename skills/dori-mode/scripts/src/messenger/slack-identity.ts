@@ -19,7 +19,7 @@ type MessageIdentity = {
 export const fromOtherSlackIdentity = (m: MessageIdentity, self: SlackIdentity): boolean =>
   !!m.user &&
   m.user !== self.selfUserId &&
-  (m.subtype === undefined || m.subtype === "bot_message") &&
+  (m.subtype === undefined || ["bot_message", "thread_broadcast", "file_share", "me_message"].includes(m.subtype)) &&
   !(self.selfBotId && m.bot_id === self.selfBotId) &&
   !(self.selfAppId && (m.app_id === self.selfAppId || m.bot_profile?.app_id === self.selfAppId));
 
