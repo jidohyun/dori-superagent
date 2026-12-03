@@ -172,7 +172,7 @@ Keeps the account shown as online until stopped.
 - Run one instance per account. Two writers flip each other's presence.
 
 ### `dori inbound slack [--loop MIN]`
-Bot-token inbound requires the `users:read` scope for `bots.info` to resolve its own app ID. Grant it and reinstall the Slack app as described in `setup.md`. A missing scope stops startup with an error naming `users:read`; inbound does not continue with incomplete self identity.
+For bot-token inbound, `users:read` is recommended for full self-app exclusion through `bots.info`; see `setup.md`. A missing scope prints one startup warning and inbound continues excluding its own user and bot IDs. App ID exclusion applies when the lookup succeeds.
 
 Prints `INBOUND <source> <channel> <thread> <ts> <user> <text>`. It reads from three places, each message once:
 - `threads-view`: unread replies in threads the account follows (Slack's own Threads view);

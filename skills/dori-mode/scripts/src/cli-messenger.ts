@@ -146,13 +146,13 @@ const inbound: Command = async ({ key, loopMinutes, config }) => {
   const auth = slackAuth(envSlackToken() ?? die(NO_SLACK_TOKEN));
   const ledger = new ThreadLedger(`${config.stateDir}/slack-threads.json`);
   const slack = new Slack(fetchHttp, realClock, auth, undefined, ledger);
-  const self = await slackIdentity(slack);
-  console.log("INBOUND_READY slack");
   const told = new Set<string>();
   const warn = (message: string) => {
     if (!told.has(message)) console.log(`WARN ${message}`.slice(0, 300));
     told.add(message);
   };
+  const self = await slackIdentity(slack, warn);
+  console.log("INBOUND_READY slack");
   await every(minutes, async () => {
     for (const i of await pollSlackInbound(slack, ledger, { ...self, warn }))
       console.log(

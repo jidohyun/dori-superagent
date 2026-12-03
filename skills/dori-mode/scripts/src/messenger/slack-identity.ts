@@ -23,22 +23,21 @@ export const fromOtherSlackIdentity = (m: MessageIdentity, self: SlackIdentity):
   !(self.selfBotId && m.bot_id === self.selfBotId) &&
   !(self.selfAppId && (m.app_id === self.selfAppId || m.bot_profile?.app_id === self.selfAppId));
 
-/** auth.test identifies the bot; bots.info supplies its app ID for webhook echoes. */
-export const slackIdentity = async (slack: Slack): Promise<SlackIdentity> => {
+/** auth.test identifies the bot; bots.info optionally adds self-app exclusion. */
+export const slackIdentity = async (slack: Slack, warn: (message: string) => void): Promise<SlackIdentity> => {
   const auth = await slack.call("auth.test", {});
   const selfUserId = auth["user_id"];
   if (typeof selfUserId !== "string" || !selfUserId) throw new MessengerError("slack auth.test: no user_id", 200);
   const selfBotId = auth["bot_id"];
   if (typeof selfBotId !== "string" || !selfBotId) return { selfUserId };
-  const info = await slack.call("bots.info", { bot: selfBotId }).catch((e: unknown) => {
-    if (e instanceof MessengerError && e.code === "missing_scope")
-      throw new MessengerError(
-        "slack inbound: users:read is required for bots.info; grant the scope and reinstall the Slack app",
-        e.status,
-        e.code,
-      );
-    throw e;
-  });
+  let info: Record<string, unknown>;
+  try {
+    info = await slack.call("bots.info", { bot: selfBotId });
+  } catch (e) {
+    if (!(e instanceof MessengerError) || e.code !== "missing_scope") throw e;
+    warn("slack bots.info: users:read missing; continuing with self user and bot exclusion, without app ID exclusion");
+    return { selfUserId, selfBotId };
+  }
   const bot = info["bot"];
   if (typeof bot !== "object" || bot === null || !("app_id" in bot) || typeof bot.app_id !== "string" || !bot.app_id)
     throw new MessengerError("slack bots.info: no app_id", 200);

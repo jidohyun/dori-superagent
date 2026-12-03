@@ -46,7 +46,7 @@ Ask which mode, give the trade-off as a short list, and wait for the choice:
   - It only sees channels it is invited to, within the scopes the app was granted.
   - It shows as an app, not a person.
 
-For bot-token inbound, `users:read` is REQUIRED by `bots.info`. In the Slack app's OAuth & Permissions page, add `users:read` under Bot Token Scopes and reinstall the app to apply the grant. Inbound uses the returned app ID to exclude its own messages; if the scope is missing, startup stops with an error naming `users:read`. Other identity lookup errors also stop startup.
+For bot-token inbound, `users:read` is recommended for `bots.info` to resolve the app ID and enable full self-app exclusion. To grant it, add `users:read` under Bot Token Scopes on the Slack app's OAuth & Permissions page and reinstall the app. Without the scope, inbound prints one warning naming `users:read` and continues excluding its own user and bot IDs. Other identity lookup errors still stop startup.
 
 Record the choice. With a user token, set `DORI_SLACK_TOKEN` and `DORI_SLACK_COOKIE` (the `d` cookie from that member's browser session). With a bot token, set `DORI_SLACK_TOKEN` to the `xoxb-` token. If you run a second Dori home on the same machine, also write that home's token to `slack-token` next to its `config.json` (`chmod 600`): `dori launch` then hands its lanes the file's path, never the token (see `dori launch` in `scripts.md`).
 

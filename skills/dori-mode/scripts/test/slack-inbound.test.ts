@@ -82,14 +82,31 @@ const setup = (name: string) => {
   return { w, slack, ledger, calls, types };
 };
 
-test("inbound identity stops with the required scope when bots.info returns missing_scope", async () => {
-  const { w, slack } = setup("missing-scope");
+test("missing users:read warns once and still routes other agents while dropping self user and bot", async () => {
+  const { w, slack, ledger } = setup("missing-scope");
   w.refuse = { "bots.info": "missing_scope" };
+  const root = await slack.post("C_SCOPE", "starting");
+  w.replies[`C_SCOPE:${root.ts}`]?.push(
+    { ts: "2000.1", user: SELF, text: "my user" },
+    { ts: "2001.1", user: "U_ALIAS", bot_id: "B_SELF", text: "my bot" },
+    { ts: "2002.1", user: "U_AGENT", bot_id: "B_OTHER", text: "agent reply" },
+  );
+  const warned: string[] = [];
 
-  await expect(slackIdentity(slack)).rejects.toMatchObject({
-    code: "missing_scope",
-    message: expect.stringMatching(/users:read.*bots\.info/),
-  });
+  const identity = await slackIdentity(slack, (message) => warned.push(message));
+  const got = await pollSlackInbound(slack, ledger, identity);
+
+  expect(warned).toEqual([expect.stringContaining("users:read")]);
+  expect(got).toEqual([
+    {
+      source: "own-thread",
+      channel: "C_SCOPE",
+      threadTs: root.ts,
+      ts: "2002.1",
+      user: "U_AGENT",
+      text: "agent reply",
+    },
+  ]);
 });
 
 test("a guest's untagged reply in a thread the Dori started through a raw API call is still picked up", async () => {
@@ -114,7 +131,9 @@ test("a guest's untagged reply in a thread the Dori started through a raw API ca
 
 test("watched threads deliver other agents and exclude self identities and housekeeping", async () => {
   const { w, slack, ledger } = setup("reply");
-  const identity = await slackIdentity(slack);
+  const identity = await slackIdentity(slack, (message) => {
+    throw new Error(message);
+  });
   w.replies["C2:500.000100"] = [{ ts: "500.000100", user: "U_OWNER", text: "can you check this?" }];
   await slack.post("C2", "on it", "500.000100");
   w.replies["C2:500.000100"]?.push(
@@ -145,7 +164,9 @@ test("watched threads deliver other agents and exclude self identities and house
 
 test("unread replies from the threads view and DMs with unreads are surfaced, each message once", async () => {
   const { w, slack, ledger } = setup("view");
-  const identity = await slackIdentity(slack);
+  const identity = await slackIdentity(slack, (message) => {
+    throw new Error(message);
+  });
   w.view = [
     {
       root_msg: { channel: "C3", ts: "10.1", user: "U_OWNER" },
