@@ -82,6 +82,16 @@ const setup = (name: string) => {
   return { w, slack, ledger, calls, types };
 };
 
+test("inbound identity stops with the required scope when bots.info returns missing_scope", async () => {
+  const { w, slack } = setup("missing-scope");
+  w.refuse = { "bots.info": "missing_scope" };
+
+  await expect(slackIdentity(slack)).rejects.toMatchObject({
+    code: "missing_scope",
+    message: expect.stringMatching(/users:read.*bots\.info/),
+  });
+});
+
 test("a guest's untagged reply in a thread the Dori started through a raw API call is still picked up", async () => {
   const { w, slack, ledger } = setup("raw-root");
   const root = (await slack.call("chat.postMessage", { channel: "C1", text: "Kicking off the release checklist" })) as {
