@@ -1,4 +1,5 @@
 import { backlogAdd, backlogDecide, backlogDrop, backlogImport, IMPORT_LIMIT } from "./backlog.ts";
+import { requirePlacement } from "./placement.ts";
 import { need, one, textOf, USAGE, type Args } from "./cli-args.ts";
 import { dutyTick } from "./duty.ts";
 import type { Deps } from "./harness.ts";
@@ -115,7 +116,9 @@ export async function runBacklog(d: Deps, a: Args, x: string | undefined): Promi
     const title = one(a, "title");
     const cwd = one(a, "cwd");
     const decision = one(a, "decision");
-    const item = backlogAdd(d, id, need(one(a, "brief"), "--brief"), {
+    const brief = need(one(a, "brief"), "--brief");
+    requirePlacement(brief);
+    const item = backlogAdd(d, id, brief, {
       ...(title !== undefined ? { title } : {}),
       ...(cwd !== undefined ? { cwd } : {}),
       ...(decision !== undefined ? { decision } : {}),
