@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Args, need, one } from "./cli-args.ts";
 import type { Deps } from "./harness.ts";
@@ -69,7 +69,8 @@ function recordPass(d: Deps, version: string, a: Args): BuildPass {
   if (passed.includes("service") && !servicePath)
     throw new Refusal("service passed needs --service-path: the process path the service manager runs");
   const evidence = resolve(need(one(a, "evidence"), "--evidence"));
-  if (!existsSync(evidence)) throw new Refusal(`no evidence at ${evidence}`);
+  const st = statSync(evidence, { throwIfNoEntry: false });
+  if (!st?.isFile() || st.size === 0) throw new Refusal(`--evidence ${evidence} must be a non-empty regular file`);
   const lane = process.env["DORI_LANE"];
   const pass: BuildPass = {
     version: named(version, "version"),
@@ -114,10 +115,22 @@ function requirePass(d: Deps, version: string, commit: string, platform: string)
   );
 }
 
+/** The URL itself is never echoed: a presigned build link must stay out of logs. */
+function httpsUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Refusal("--url is not a URL: give the https:// build link");
+  }
+  if (url.protocol !== "https:") throw new Refusal(`--url must be https:, got ${url.protocol}`);
+  return url;
+}
+
 async function hcOn(d: Deps, machine: string, argv: readonly string[], timeout = 60): Promise<string> {
   const full = ["exec", "--on", machine, "--timeout", String(timeout), "--", ...argv];
   const r = await d.exec("hc", full);
-  if (r.code !== 0) throw new Refusal(`hc ${full.join(" ")} failed (${r.code}): ${(r.stderr || r.stdout).trim()}`);
+  if (r.code !== 0) throw new Refusal(`${argv[0]} on ${machine} failed (${r.code}): ${(r.stderr || r.stdout).trim()}`);
   return r.stdout;
 }
 
@@ -129,20 +142,32 @@ async function handoff(d: Deps, version: string, a: Args): Promise<string> {
   const commit = commitOf(a);
   const platform = platformOf(a);
   const url = need(one(a, "url"), "--url");
+  const parsed = httpsUrl(url);
   const pass = requirePass(d, named(version, "version"), commit, platform);
   const proof = `passed on ${pass.machine} (service ${pass.servicePath}; evidence ${pass.evidence})`;
   const to = one(a, "to");
   if (to === undefined) return `HANDOFF ${version} ${commit} ${platform} ${proof}\nlink: ${url}`;
   const sha = need(one(a, "sha256"), "--sha256 (needed with --to)").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Refusal("--sha256 must be 64 hex characters");
-  const name = named(one(a, "name") ?? new URL(url).pathname.split("/").at(-1), "--name (the file name)");
+  const name = named(one(a, "name") ?? parsed.pathname.split("/").at(-1), "--name (the file name)");
   const file = `Downloads/${name}`;
-  await hcOn(d, named(to, "--to"), ["curl", "-fsSL", "-o", file, url], 600);
-  const got = (await hcOn(d, to, ["shasum", "-a", "256", file])).trim().split(/\s+/)[0];
-  if (got !== sha) {
-    await hcOn(d, to, ["rm", "-f", file]);
-    throw new Refusal(`sha256 of ${file} on ${to} is ${got}, expected ${sha}: removed it, nothing handed over`);
+  const part = `${file}.part`;
+  const machine = named(to, "--to");
+  const dropPart = async (why: string): Promise<never> => {
+    const r = await d.exec("hc", ["exec", "--on", machine, "--timeout", "60", "--", "rm", "-f", part]);
+    const cleanup = r.code === 0 ? `removed ${part}` : `could not remove ${part} (${r.code}): remove it by hand`;
+    throw new Refusal(`${why}; ${cleanup}, nothing handed over`);
+  };
+  let got: string | undefined;
+  try {
+    await hcOn(d, machine, ["curl", "-fsSL", "--proto", "=https", "-o", part, "--", url], 600);
+    got = (await hcOn(d, machine, ["shasum", "-a", "256", part])).trim().split(/\s+/)[0];
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    return dropPart(e.message);
   }
+  if (got !== sha) return dropPart(`sha256 of ${part} on ${machine} is ${got}, expected ${sha}`);
+  await hcOn(d, machine, ["mv", "-f", part, file]);
   return `HANDOFF ${version} ${commit} ${platform} ${proof}\ndownloaded to ${to}:~/${file} (sha256 ok)`;
 }
 
