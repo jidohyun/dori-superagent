@@ -64,11 +64,18 @@ function rig() {
     main(
       ["build", "pass", "0.2.16", "--commit", commit, "--platform", platform, "--machine", "pukubaui-imac"]
         .concat(["--passed", passed, "--service-path", "/Applications/Dori.app/Contents/MacOS/dori-service"])
-        .concat(["--evidence", evidence]),
+        .concat(["--evidence", evidence, "--sha256", FILE_SHA]),
       d,
     );
   const handoff = (commit: string, ...extra: string[]) =>
-    main(["build", "handoff", "0.2.16", "--commit", commit, "--platform", "mac", "--url", URL_, ...extra], d);
+    main(
+      ["build", "handoff", "0.2.16", "--commit", commit, "--platform", "mac", "--url", URL_].concat([
+        "--sha256",
+        FILE_SHA,
+        ...extra,
+      ]),
+      d,
+    );
   return {
     d,
     hc,

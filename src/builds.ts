@@ -14,6 +14,7 @@ type BuildPass = {
   readonly version: string;
   readonly commit: string;
   readonly platform: string;
+  readonly sha256?: string;
   readonly machine: string;
   readonly passed: readonly string[];
   readonly servicePath: string;
@@ -40,6 +41,12 @@ const platformOf = (a: Args): string => {
   return p;
 };
 
+const sha256Of = (a: Args): string => {
+  const sha = need(one(a, "sha256"), "--sha256").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Refusal("--sha256 must be 64 hex characters");
+  return sha;
+};
+
 /** A short and a full sha name the same build; two different commits never prefix each other at 7+ characters. */
 const sameCommit = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
@@ -64,6 +71,7 @@ function passesOf(d: Deps, version: string): BuildPass[] {
 const missingOf = (p: BuildPass): string[] => [
   ...CHECKS.filter((c) => !p.passed.includes(c)),
   ...(p.servicePath ? [] : ["service process path"]),
+  ...(p.sha256 ? [] : ["artifact sha256"]),
 ];
 
 function recordPass(d: Deps, version: string, a: Args): BuildPass {
@@ -80,10 +88,12 @@ function recordPass(d: Deps, version: string, a: Args): BuildPass {
   const evidence = resolve(need(one(a, "evidence"), "--evidence"));
   const st = statSync(evidence, { throwIfNoEntry: false });
   if (!st?.isFile() || st.size === 0) throw new Refusal(`--evidence ${evidence} must be a non-empty regular file`);
+  const sha256 = sha256Of(a);
   const pass: BuildPass = {
     version: named(version, "version"),
     commit: commitOf(a),
     platform: platformOf(a),
+    sha256,
     machine: named(one(a, "machine"), "--machine"),
     passed,
     servicePath,
@@ -92,23 +102,28 @@ function recordPass(d: Deps, version: string, a: Args): BuildPass {
     at: d.now(),
   };
   mkdirSync(dir(d, pass.version), { recursive: true });
-  const file = join(dir(d, pass.version), `${pass.platform}-${pass.machine}-${pass.commit}.json`);
+  const file = join(dir(d, pass.version), `${pass.platform}-${pass.machine}-${pass.commit}-${sha256}.json`);
   writeFileSync(`${file}.tmp`, JSON.stringify(pass, null, 2) + "\n");
   renameSync(`${file}.tmp`, file);
   return pass;
 }
 
 /** The complete pass for this exact build, or a Refusal that says what is missing. */
-function requirePass(d: Deps, version: string, commit: string, platform: string): BuildPass {
+function requirePass(d: Deps, version: string, commit: string, platform: string, sha256: string): BuildPass {
   const all = passesOf(d, version);
   const mine = all.filter((p) => p.platform === platform && sameCommit(p.commit, commit));
-  const full = mine.find((p) => missingOf(p).length === 0);
+  const full = mine.find((p) => missingOf(p).length === 0 && p.sha256 === sha256);
   if (full) return full;
   const build = `${version} (${commit}, ${platform})`;
   const how =
     `A QA lane records it after a real-machine run of this exact build:\n` +
     `  dori build pass ${version} --commit ${commit} --platform ${platform} --machine M ` +
-    `--passed ${CHECKS.join(",")} --service-path PATH --evidence FILE`;
+    `--passed ${CHECKS.join(",")} --service-path PATH --evidence FILE --sha256 ${sha256}`;
+  if (mine.some((p) => missingOf(p).length === 0))
+    throw new Refusal(
+      `build ${build} has no complete real-machine pass for sha256 ${sha256}. ` +
+        `Recorded artifact sha256: ${mine.map((p) => p.sha256 ?? "not recorded").join(", ")}\n${how}`,
+    );
   if (mine.length)
     throw new Refusal(
       `build ${build} has no complete real-machine pass. Missing:\n` +
@@ -164,11 +179,10 @@ async function handoff(d: Deps, version: string, a: Args): Promise<string> {
   const platform = platformOf(a);
   const url = need(one(a, "url"), "--url");
   const parsed = httpsUrl(url);
-  const pass = requirePass(d, named(version, "version"), commit, platform);
+  const sha = sha256Of(a);
+  const pass = requirePass(d, named(version, "version"), commit, platform, sha);
   const proof = `passed on ${pass.machine} (service ${pass.servicePath}; evidence ${pass.evidence})`;
   const to = need(one(a, "to"), "--to");
-  const sha = need(one(a, "sha256"), "--sha256").toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Refusal("--sha256 must be 64 hex characters");
   const name = named(one(a, "name") ?? parsed.pathname.split("/").at(-1), "--name (the file name)");
   const file = `Downloads/${name}`;
   const part = `${file}.part`;

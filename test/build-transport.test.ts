@@ -68,6 +68,8 @@ test("curl receives metacharacters intact through private stdin, downloads the b
         "/service",
         "--evidence",
         evidence,
+        "--sha256",
+        sha,
       ],
       d,
     );
