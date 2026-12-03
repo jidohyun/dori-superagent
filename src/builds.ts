@@ -1,0 +1,165 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type Args, need, one } from "./cli-args.ts";
+import type { Deps } from "./harness.ts";
+import { Refusal } from "./refusal.ts";
+
+/** What a real-machine pass must cover before a build may reach the owner (#313). */
+export const CHECKS = ["install", "service", "new-dori", "first-answer"] as const;
+const PLATFORMS = ["mac", "linux", "windows"];
+const NAME_RE = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
+const COMMIT_RE = /^[0-9a-f]{7,40}$/;
+
+type BuildPass = {
+  readonly version: string;
+  readonly commit: string;
+  readonly platform: string;
+  readonly machine: string;
+  readonly passed: readonly string[];
+  readonly servicePath: string;
+  readonly evidence: string;
+  readonly lane?: string;
+  readonly at: number;
+};
+
+const named = (v: string | undefined, what: string): string => {
+  const s = need(v, what);
+  if (!NAME_RE.test(s)) throw new Refusal(`${what} ${JSON.stringify(s)} must match ${NAME_RE}`);
+  return s;
+};
+
+const commitOf = (a: Args): string => {
+  const c = need(one(a, "commit"), "--commit").toLowerCase();
+  if (!COMMIT_RE.test(c)) throw new Refusal(`--commit must be 7-40 hex characters of the build's commit`);
+  return c;
+};
+
+const platformOf = (a: Args): string => {
+  const p = need(one(a, "platform"), "--platform");
+  if (!PLATFORMS.includes(p)) throw new Refusal(`--platform must be one of ${PLATFORMS.join(", ")}`);
+  return p;
+};
+
+/** A short and a full sha name the same build; two different commits never prefix each other at 7+ characters. */
+const sameCommit = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
+
+const dir = (d: Deps, version: string): string => join(d.store.root, "builds", version);
+
+function passesOf(d: Deps, version: string): BuildPass[] {
+  const at = dir(d, version);
+  if (!existsSync(at)) return [];
+  return readdirSync(at)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")) as BuildPass);
+}
+
+const missingOf = (p: BuildPass): string[] => [
+  ...CHECKS.filter((c) => !p.passed.includes(c)),
+  ...(p.servicePath ? [] : ["service process path"]),
+];
+
+function recordPass(d: Deps, version: string, a: Args): BuildPass {
+  const passed = need(one(a, "passed"), "--passed")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const unknown = passed.filter((c) => !(CHECKS as readonly string[]).includes(c));
+  if (unknown.length) throw new Refusal(`unknown check ${unknown.join(", ")}: --passed takes ${CHECKS.join(",")}`);
+  const servicePath = one(a, "service-path") ?? "";
+  if (passed.includes("service") && !servicePath)
+    throw new Refusal("service passed needs --service-path: the process path the service manager runs");
+  const evidence = resolve(need(one(a, "evidence"), "--evidence"));
+  if (!existsSync(evidence)) throw new Refusal(`no evidence at ${evidence}`);
+  const lane = process.env["DORI_LANE"];
+  const pass: BuildPass = {
+    version: named(version, "version"),
+    commit: commitOf(a),
+    platform: platformOf(a),
+    machine: named(one(a, "machine"), "--machine"),
+    passed,
+    servicePath,
+    evidence,
+    ...(lane ? { lane } : {}),
+    at: d.now(),
+  };
+  mkdirSync(dir(d, pass.version), { recursive: true });
+  const file = join(dir(d, pass.version), `${pass.platform}-${pass.machine}-${pass.commit}.json`);
+  writeFileSync(`${file}.tmp`, JSON.stringify(pass, null, 2) + "\n");
+  renameSync(`${file}.tmp`, file);
+  return pass;
+}
+
+/** The complete pass for this exact build, or a Refusal that says what is missing. */
+function requirePass(d: Deps, version: string, commit: string, platform: string): BuildPass {
+  const all = passesOf(d, version);
+  const mine = all.filter((p) => p.platform === platform && sameCommit(p.commit, commit));
+  const full = mine.find((p) => missingOf(p).length === 0);
+  if (full) return full;
+  const build = `${version} (${commit}, ${platform})`;
+  const how =
+    `A QA lane records it after a real-machine run of this exact build:\n` +
+    `  dori build pass ${version} --commit ${commit} --platform ${platform} --machine M ` +
+    `--passed ${CHECKS.join(",")} --service-path PATH --evidence FILE`;
+  if (mine.length)
+    throw new Refusal(
+      `build ${build} has no complete real-machine pass. Missing:\n` +
+        mine.map((p) => `  ${p.machine}: ${missingOf(p).join(", ")}`).join("\n") +
+        `\n${how}`,
+    );
+  const others = all.map((p) => `  ${p.commit} ${p.platform} on ${p.machine}`).join("\n");
+  throw new Refusal(
+    `no real-machine pass for build ${build}.` +
+      (others ? ` Passes on record for ${version} are for other builds:\n${others}` : "") +
+      `\n${how}`,
+  );
+}
+
+async function hcOn(d: Deps, machine: string, argv: readonly string[], timeout = 60): Promise<string> {
+  const full = ["exec", "--on", machine, "--timeout", String(timeout), "--", ...argv];
+  const r = await d.exec("hc", full);
+  if (r.code !== 0) throw new Refusal(`hc ${full.join(" ")} failed (${r.code}): ${(r.stderr || r.stdout).trim()}`);
+  return r.stdout;
+}
+
+/**
+ * `dori build handoff`: the only way a build goes to the owner. Refuses unless this exact build passed on a real
+ * machine; then prints the link, or with --to downloads it into that machine's Downloads and checks its sha256.
+ */
+async function handoff(d: Deps, version: string, a: Args): Promise<string> {
+  const commit = commitOf(a);
+  const platform = platformOf(a);
+  const url = need(one(a, "url"), "--url");
+  const pass = requirePass(d, named(version, "version"), commit, platform);
+  const proof = `passed on ${pass.machine} (service ${pass.servicePath}; evidence ${pass.evidence})`;
+  const to = one(a, "to");
+  if (to === undefined) return `HANDOFF ${version} ${commit} ${platform} ${proof}\nlink: ${url}`;
+  const sha = need(one(a, "sha256"), "--sha256 (needed with --to)").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Refusal("--sha256 must be 64 hex characters");
+  const name = named(one(a, "name") ?? new URL(url).pathname.split("/").at(-1), "--name (the file name)");
+  const file = `Downloads/${name}`;
+  await hcOn(d, named(to, "--to"), ["curl", "-fsSL", "-o", file, url], 600);
+  const got = (await hcOn(d, to, ["shasum", "-a", "256", file])).trim().split(/\s+/)[0];
+  if (got !== sha) {
+    await hcOn(d, to, ["rm", "-f", file]);
+    throw new Refusal(`sha256 of ${file} on ${to} is ${got}, expected ${sha}: removed it, nothing handed over`);
+  }
+  return `HANDOFF ${version} ${commit} ${platform} ${proof}\ndownloaded to ${to}:~/${file} (sha256 ok)`;
+}
+
+export async function runBuild(d: Deps, a: Args, sub: string | undefined): Promise<number> {
+  const version = need(a.pos[2], "version");
+  if (sub === "pass") {
+    const p = recordPass(d, version, a);
+    const missing = missingOf(p);
+    console.log(
+      `PASS_RECORDED ${p.version} ${p.commit} ${p.platform} on ${p.machine}` +
+        (missing.length ? ` (incomplete, missing: ${missing.join(", ")})` : ""),
+    );
+    return 0;
+  }
+  if (sub === "handoff") {
+    console.log(await handoff(d, version, a));
+    return 0;
+  }
+  throw new Refusal(`unknown build command ${sub}: use dori build pass | handoff`);
+}
