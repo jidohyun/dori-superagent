@@ -50,7 +50,15 @@ function passesOf(d: Deps, version: string): BuildPass[] {
   if (!existsSync(at)) return [];
   return readdirSync(at)
     .filter((f) => f.endsWith(".json"))
-    .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")) as BuildPass);
+    .map((f) => {
+      const file = join(at, f);
+      try {
+        return JSON.parse(readFileSync(file, "utf8")) as BuildPass;
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        throw new Refusal(`invalid build pass record ${file}: invalid JSON`);
+      }
+    });
 }
 
 const missingOf = (p: BuildPass): string[] => [
@@ -59,6 +67,7 @@ const missingOf = (p: BuildPass): string[] => [
 ];
 
 function recordPass(d: Deps, version: string, a: Args): BuildPass {
+  const lane = need(process.env["DORI_LANE"], "DORI_LANE (only a QA lane may record a build pass)");
   const passed = need(one(a, "passed"), "--passed")
     .split(",")
     .map((s) => s.trim())
@@ -71,7 +80,6 @@ function recordPass(d: Deps, version: string, a: Args): BuildPass {
   const evidence = resolve(need(one(a, "evidence"), "--evidence"));
   const st = statSync(evidence, { throwIfNoEntry: false });
   if (!st?.isFile() || st.size === 0) throw new Refusal(`--evidence ${evidence} must be a non-empty regular file`);
-  const lane = process.env["DORI_LANE"];
   const pass: BuildPass = {
     version: named(version, "version"),
     commit: commitOf(a),
@@ -80,7 +88,7 @@ function recordPass(d: Deps, version: string, a: Args): BuildPass {
     passed,
     servicePath,
     evidence,
-    ...(lane ? { lane } : {}),
+    lane,
     at: d.now(),
   };
   mkdirSync(dir(d, pass.version), { recursive: true });
@@ -127,16 +135,29 @@ function httpsUrl(raw: string): URL {
   return url;
 }
 
-async function hcOn(d: Deps, machine: string, argv: readonly string[], timeout = 60): Promise<string> {
-  const full = ["exec", "--on", machine, "--timeout", String(timeout), "--", ...argv];
-  const r = await d.exec("hc", full);
-  if (r.code !== 0) throw new Refusal(`${argv[0]} on ${machine} failed (${r.code}): ${(r.stderr || r.stdout).trim()}`);
+async function hcOn(d: Deps, machine: string, argv: readonly string[], timeout = 60, stdin?: string): Promise<string> {
+  const full = [
+    "exec",
+    "--on",
+    machine,
+    "--timeout",
+    String(timeout),
+    ...(stdin === undefined ? [] : ["-i"]),
+    "--",
+    ...argv,
+  ];
+  const r = await d.exec("hc", full, stdin === undefined ? undefined : { stdin });
+  // A downloader diagnostic can echo its private config, so only its exit code may reach the transcript.
+  if (r.code !== 0)
+    throw new Refusal(
+      `${argv[0]} on ${machine} failed (${r.code})${stdin === undefined ? `: ${(r.stderr || r.stdout).trim()}` : ""}`,
+    );
   return r.stdout;
 }
 
 /**
  * `dori build handoff`: the only way a build goes to the owner. Refuses unless this exact build passed on a real
- * machine; then prints the link, or with --to downloads it into that machine's Downloads and checks its sha256.
+ * machine; then downloads it into --to's Downloads and checks its sha256 without printing the link.
  */
 async function handoff(d: Deps, version: string, a: Args): Promise<string> {
   const commit = commitOf(a);
@@ -145,9 +166,8 @@ async function handoff(d: Deps, version: string, a: Args): Promise<string> {
   const parsed = httpsUrl(url);
   const pass = requirePass(d, named(version, "version"), commit, platform);
   const proof = `passed on ${pass.machine} (service ${pass.servicePath}; evidence ${pass.evidence})`;
-  const to = one(a, "to");
-  if (to === undefined) return `HANDOFF ${version} ${commit} ${platform} ${proof}\nlink: ${url}`;
-  const sha = need(one(a, "sha256"), "--sha256 (needed with --to)").toLowerCase();
+  const to = need(one(a, "to"), "--to");
+  const sha = need(one(a, "sha256"), "--sha256").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Refusal("--sha256 must be 64 hex characters");
   const name = named(one(a, "name") ?? parsed.pathname.split("/").at(-1), "--name (the file name)");
   const file = `Downloads/${name}`;
@@ -158,17 +178,22 @@ async function handoff(d: Deps, version: string, a: Args): Promise<string> {
     const cleanup = r.code === 0 ? `removed ${part}` : `could not remove ${part} (${r.code}): remove it by hand`;
     throw new Refusal(`${why}; ${cleanup}, nothing handed over`);
   };
-  let got: string | undefined;
   try {
-    await hcOn(d, machine, ["curl", "-fsSL", "--proto", "=https", "-o", part, "--", url], 600);
-    got = (await hcOn(d, machine, ["shasum", "-a", "256", part])).trim().split(/\s+/)[0];
+    await hcOn(
+      d,
+      machine,
+      ["curl", "-q", "-gfsSL", "--proto", "=https", "-o", part, "--config", "-"],
+      600,
+      `url = ${JSON.stringify(url)}\n`,
+    );
+    const got = (await hcOn(d, machine, ["shasum", "-a", "256", part])).trim().split(/\s+/)[0];
+    if (got !== sha) throw new Refusal(`sha256 of ${part} on ${machine} is ${got}, expected ${sha}`);
+    await hcOn(d, machine, ["mv", "-f", part, file]);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     return dropPart(e.message);
   }
-  if (got !== sha) return dropPart(`sha256 of ${part} on ${machine} is ${got}, expected ${sha}`);
-  await hcOn(d, machine, ["mv", "-f", part, file]);
-  return `HANDOFF ${version} ${commit} ${platform} ${proof}\ndownloaded to ${to}:~/${file} (sha256 ok)`;
+  return `HANDOFF ${version} ${commit} ${platform} ${proof}\ndownloaded to ${to}:~/${file} (sha256 ${sha} ok)`;
 }
 
 export async function runBuild(d: Deps, a: Args, sub: string | undefined): Promise<number> {

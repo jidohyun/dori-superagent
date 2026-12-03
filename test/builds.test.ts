@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
+import { Refusal } from "../src/refusal.ts";
 import type { ExecResult } from "../src/runtime/exec.ts";
 import { World } from "./fake.ts";
 
@@ -13,22 +14,48 @@ const MAC = "pukubas-macbook-pro";
 const FILE = "Downloads/dori-0.2.16-mac.zip";
 const PART = `${FILE}.part`;
 const on = (timeout: number, ...argv: string[]) => ["exec", "--on", MAC, "--timeout", String(timeout), "--", ...argv];
-const CURL = on(600, "curl", "-fsSL", "--proto", "=https", "-o", PART, "--", URL_);
+const CURL = [
+  "exec",
+  "--on",
+  MAC,
+  "--timeout",
+  "600",
+  "-i",
+  "--",
+  "curl",
+  "-q",
+  "-gfsSL",
+  "--proto",
+  "=https",
+  "-o",
+  PART,
+  "--config",
+  "-",
+];
 const RM_PART = on(60, "rm", "-f", PART);
+const roots: string[] = [];
+const lane = process.env["DORI_LANE"];
+
+beforeEach(() => {
+  process.env["DORI_LANE"] = "qa-build";
+});
 
 function rig() {
   const w = new World();
   const hc: string[][] = [];
   let sum = FILE_SHA;
   let curlCode = 0;
+  let mvCode = 0;
   const exec = async (cmd: string, argv: readonly string[]): Promise<ExecResult> => {
     if (cmd !== "hc") return w.exec(cmd, argv);
     hc.push([...argv]);
-    if (argv.includes("curl") && curlCode) return { code: curlCode, stdout: "", stderr: "curl: (22) 403" };
+    if (argv.includes("curl") && curlCode) return { code: curlCode, stdout: "", stderr: `curl: (22) ${URL_}` };
+    if (argv.includes("mv") && mvCode) return { code: mvCode, stdout: "", stderr: "permission denied" };
     const stdout = argv.includes("shasum") ? `${sum}  ${PART}\n` : "";
     return { code: 0, stdout, stderr: "" };
   };
   const d = { ...w.deps(), exec };
+  roots.push(d.store.root);
   const evidence = join(d.store.root, "notes.md");
   writeFileSync(evidence, "install ok, service ok, first answer ok\n");
   const out: string[] = [];
@@ -42,11 +69,23 @@ function rig() {
     );
   const handoff = (commit: string, ...extra: string[]) =>
     main(["build", "handoff", "0.2.16", "--commit", commit, "--platform", "mac", "--url", URL_, ...extra], d);
-  return { d, hc, out, pass, handoff, setSum: (s: string) => (sum = s), failCurl: () => (curlCode = 22) };
+  return {
+    d,
+    hc,
+    out,
+    pass,
+    handoff,
+    setSum: (s: string) => (sum = s),
+    failCurl: () => (curlCode = 22),
+    failMv: () => (mvCode = 1),
+  };
 }
 
 afterEach(() => {
-  (console.log as unknown as { mockRestore?: () => void }).mockRestore?.();
+  mock.restore();
+  if (lane === undefined) delete process.env["DORI_LANE"];
+  else process.env["DORI_LANE"] = lane;
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 describe("build handoff gate (#313)", () => {
@@ -80,12 +119,12 @@ describe("build handoff gate (#313)", () => {
     await expect(handoff(SHA)).rejects.toThrow("pukubaui-imac: new-dori, first-answer");
   });
 
-  test("hands over the link when a complete pass of the same build exists (short sha matches full)", async () => {
-    const { out, pass, handoff } = rig();
+  test("requires --to and never prints the link even with a complete pass", async () => {
+    const { hc, out, pass, handoff } = rig();
     expect(await pass(SHA.slice(0, 7), "mac")).toBe(0);
-    expect(await handoff(SHA)).toBe(0);
-    expect(out.at(-1)).toContain(`HANDOFF 0.2.16 ${SHA} mac passed on pukubaui-imac`);
-    expect(out.at(-1)).toContain(`link: ${URL_}`);
+    await expect(handoff(SHA)).rejects.toThrow("missing --to");
+    expect(hc).toEqual([]);
+    expect(out.join("\n")).not.toContain(URL_);
   });
 
   test("with --to downloads to a .part file, checks its sha256, and only then moves it into Downloads", async () => {
@@ -93,7 +132,8 @@ describe("build handoff gate (#313)", () => {
     await pass(SHA, "mac");
     expect(await handoff(SHA, "--to", MAC, "--sha256", FILE_SHA.toUpperCase())).toBe(0);
     expect(hc).toEqual([CURL, on(60, "shasum", "-a", "256", PART), on(60, "mv", "-f", PART, FILE)]);
-    expect(out.at(-1)).toContain(`downloaded to ${MAC}:~/${FILE} (sha256 ok)`);
+    expect(out.at(-1)).toContain(`downloaded to ${MAC}:~/${FILE} (sha256 ${FILE_SHA} ok)`);
+    expect(out.join("\n")).not.toContain(URL_);
   });
 
   test("a sha256 mismatch deletes the .part and never moves anything into place", async () => {
@@ -112,9 +152,41 @@ describe("build handoff gate (#313)", () => {
     await pass(SHA, "mac");
     failCurl();
     const refused = handoff(SHA, "--to", MAC, "--sha256", FILE_SHA);
-    await expect(refused).rejects.toThrow(`curl on ${MAC} failed (22): curl: (22) 403; removed ${PART}`);
+    await expect(refused).rejects.toThrow(`curl on ${MAC} failed (22); removed ${PART}`);
     await expect(handoff(SHA, "--to", MAC, "--sha256", FILE_SHA)).rejects.not.toThrow("sig=x");
     expect(hc.filter((c) => !c.includes("curl"))).toEqual([RM_PART, RM_PART]);
+  });
+
+  test("a failed final rename removes the .part and reports nothing handed over", async () => {
+    const { hc, out, pass, handoff, failMv } = rig();
+    await pass(SHA, "mac");
+    failMv();
+    await expect(handoff(SHA, "--to", MAC, "--sha256", FILE_SHA)).rejects.toThrow(
+      `mv on ${MAC} failed (1): permission denied; removed ${PART}, nothing handed over`,
+    );
+    expect(hc.at(-1)).toEqual(RM_PART);
+    expect(out.join("\n")).not.toContain("HANDOFF");
+  });
+
+  test("a corrupt pass record refuses with its filename instead of a raw parse error", async () => {
+    const { d, hc, handoff } = rig();
+    const dir = join(d.store.root, "builds", "0.2.16");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "broken.json");
+    writeFileSync(file, "{");
+    const refused = handoff(SHA, "--to", MAC, "--sha256", FILE_SHA);
+    await expect(refused).rejects.toBeInstanceOf(Refusal);
+    await expect(refused).rejects.toThrow(`invalid build pass record ${file}`);
+    expect(hc).toEqual([]);
+  });
+
+  test.each([undefined, ""])("pass refuses without a QA lane (%s) and records nothing", async (caller) => {
+    const { d, out, pass } = rig();
+    if (caller === undefined) delete process.env["DORI_LANE"];
+    else process.env["DORI_LANE"] = caller;
+    await expect(pass(SHA, "mac")).rejects.toThrow("DORI_LANE");
+    expect(existsSync(join(d.store.root, "builds"))).toBe(false);
+    expect(out).toEqual([]);
   });
 
   test.each([

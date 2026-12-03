@@ -32,9 +32,9 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
   dori build pass <version> --commit SHA --platform mac|linux|windows --machine M
                   --passed install,service,new-dori,first-answer --service-path PATH --evidence FILE
                                               QA lane: record a real-machine pass of this exact build
-  dori build handoff <version> --commit SHA --platform P --url URL [--to MACHINE --sha256 HEX [--name F]]
-                                              hand a build to the owner (print the link, or download it into
-                                              MACHINE's Downloads and check sha256); refused without a complete
+  dori build handoff <version> --commit SHA --platform P --url URL --to MACHINE --sha256 HEX [--name F]
+                                              hand a build to the owner: download privately into
+                                              MACHINE's Downloads and check sha256; refused without a complete
                                               pass for the same version, commit and platform
   dori status
 
