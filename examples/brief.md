@@ -96,7 +96,9 @@ If a QA Dori joined Slack, leave its joined channels, sign it out and deactivate
 Record each cleanup result. If a step is blocked, report the blocker to the lead and keep the Dori until cleanup
 can finish.
 
-Real-machine pass: a QA brief that runs a desktop build on a real machine must end with this record. A build reaches
+## Real-machine pass
+
+A QA brief that runs a desktop build on a real machine must end with this record. A build reaches
 the owner only through `dori build handoff`, which refuses without a complete pass for the same version, commit,
 platform and artifact SHA-256. Lab and release files can share a commit; record the hash of the file actually tested.
 Record what passed, even when something failed, so the hand-off says what is missing:
