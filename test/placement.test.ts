@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { backlogAdd, backlogImport } from "../src/backlog.ts";
 import { main } from "../src/cli.ts";
 import { setup } from "./harness-setup.ts";
+import { setup as loopSetup } from "./loop-setup.ts";
 
 const ALLOWED = "web | app:vault | app:bridge | app:confirm | none";
 
@@ -45,5 +48,44 @@ describe("brief placement gate", () => {
     expect(d.store.lane("a-lane")!.status).toBe("working");
     expect(await add()).toBe(0);
     expect(d.store.item("an-item")!.status).toBe("open");
+  });
+});
+
+describe("placement in the hourly loop and in import", () => {
+  test("the loop does not start an item whose brief has no valid Placement and tells the lead it needs one", async () => {
+    const { d, lead, add, tick } = loopSetup();
+    const bare = join(d.store.root, "bare.md");
+    writeFileSync(bare, "Do the other thing.\nPlacement: app:vault\n");
+    backlogAdd(d, "no-why", bare, { cwd: d.store.root, priority: 1 });
+    add("placed", { priority: 5 });
+    const run = await tick();
+    expect(run.started).toEqual(["placed (p5)"]);
+    expect(run.findings).toHaveLength(1);
+    expect(run.findings[0]).toStartWith("no-why needs Placement, not started: ");
+    expect(run.findings[0]).toContain("'Why app:' 줄이 꼭 있어야 해요");
+    expect(d.store.item("no-why")).toMatchObject({ status: "open", attempts: 0 });
+    expect(d.store.item("no-why")!.startFailures).toBeUndefined();
+    expect(d.store.lane("no-why")).toBeUndefined();
+    expect(lead.received.some((m) => m.startsWith("[LOOP ") && m.includes("no-why needs Placement"))).toBe(true);
+  });
+
+  test("import refuses an issue whose body has no valid Placement: no item, reported by source", async () => {
+    const { w, d } = loopSetup();
+    w.gh = () => ({
+      code: 0,
+      stdout: JSON.stringify([
+        { number: 1, title: "No place", body: "steps", labels: [{ name: "dori" }] },
+        { number: 2, title: "Bad place", body: "Placement: mobile", labels: [{ name: "dori" }] },
+        { number: 3, title: "Placed", body: "Placement: web", labels: [{ name: "dori" }] },
+      ]),
+    });
+    expect(await backlogImport(d, "acme/web-app", "dori", d.store.root)).toEqual({
+      added: ["web-app-3"],
+      needsPlacement: ["acme/web-app#1", "acme/web-app#2"],
+      capped: false,
+    });
+    expect(d.store.item("web-app-1")).toBeUndefined();
+    expect(d.store.item("web-app-2")).toBeUndefined();
+    expect(existsSync(d.store.loopPath("import-web-app-1.md"))).toBe(false);
   });
 });
