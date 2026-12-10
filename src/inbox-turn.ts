@@ -43,7 +43,10 @@ export async function interruptTurnFrom(d: Deps, target: string, id: string): Pr
     const msgs = d.store.queued(ref);
     const waiting = (m: QueuedMessage) => m.id === id && m.attempt === undefined;
     if (msgs.some(waiting)) {
-      d.store.saveInbox(ref, msgs.filter((m) => !waiting(m)));
+      d.store.saveInbox(
+        ref,
+        msgs.filter((m) => !waiting(m)),
+      );
       return { result: "QUEUED", paneId, why: "it was still in the inbox: taken out, never delivered" };
     }
     const last = readTurn(d, ref);
@@ -57,7 +60,12 @@ export async function interruptTurnFrom(d: Deps, target: string, id: string): Pr
     const others = last.batch.filter((m) => m.id !== id);
     if (others.length === 0) return { result: "INTERRUPTED", paneId, why: `turn ${last.turn} stopped` };
     d.store.saveInbox(ref, [...others, ...d.store.queued(ref)]);
-    recordTurn(d, ref, last.batch.filter((m) => m.id === id), last.turn);
+    recordTurn(
+      d,
+      ref,
+      last.batch.filter((m) => m.id === id),
+      last.turn,
+    );
     return {
       result: "INTERRUPTED",
       paneId,
