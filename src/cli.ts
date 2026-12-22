@@ -5,6 +5,7 @@ import { runBuild } from "./builds.ts";
 import { runBacklog, runDuty, runLoop } from "./cli-loops.ts";
 import { runNote } from "./cli-notes.ts";
 import { statusAsync, up } from "./cli-up.ts";
+import { runVault } from "./cli-vault.ts";
 import { done, ready, report, startLane } from "./lanes.ts";
 import { mergeGate, review } from "./gate.ts";
 import { need, one, parse, textOf, USAGE } from "./cli-args.ts";
@@ -38,6 +39,7 @@ const COMMANDS = new Set([
   "migrate",
   "build",
   "note",
+  "vault",
 ]);
 
 /** Prints the line for a delivery that did not land now and returns the exit code: HELD 3, everything else 0. */
@@ -162,6 +164,8 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return runBuild(d, a, x);
     case "note":
       return runNote(d, a, x);
+    case "vault":
+      return runVault(d, a, x);
     case "status":
       await statusAsync(d, { json: one(a, "json") === "true", live: one(a, "live") === "true" });
       return 0;

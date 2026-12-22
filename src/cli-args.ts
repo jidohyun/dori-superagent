@@ -44,6 +44,11 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
   dori note retire <id>                       retire a memory note
   dori note watch [--lane K] [--model M] [--rules-only] [--dry-run] [--json]
                                               match memory notes against open lanes and nudge when relevant
+  dori vault set <id> --origin ORIGIN [--origin ...] [--path /p] [--kind api-key|token|sign-in|note]
+                 [--label L] [--header H] [--prefix P] [--value-env VAR] [--json]
+  dori vault list [--all] [--json] | grant <id> --origin ORIGIN [--path /p] [--json] | revoke <id> [--json]
+  dori vault audit [--limit N] [--json] | proxy [--json]
+  dori vault fetch <id> <url> [--method M] [--header "K: V"] [--data BODY] [--json]
   dori status [--json] [--live]
 
 --text may be omitted to read the message from stdin.
