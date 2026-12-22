@@ -36,7 +36,7 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
                                               hand a build to the owner: download privately into
                                               MACHINE's Downloads and check sha256; refused without a complete
                                               pass for the same version, commit, platform and artifact sha256
-  dori status
+  dori status [--json] [--live]
 
 --text may be omitted to read the message from stdin.
 send, report and ready exit 3 and print HELD <target> when the delivery may or may not have reached the pane:
@@ -47,7 +47,17 @@ export type Args = { pos: string[]; flags: Map<string, string[]> };
 
 // Flags that never take a value. Every other flag takes the next argument verbatim, even one starting with "--", so a
 // relayed value such as `--from "$SENDER"` or `--text "$MSG"` can never turn into a flag like --to-shell (#66).
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["once", "force", "dry-run", "to-shell", "all", "resume", "help"]);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+  "once",
+  "force",
+  "dry-run",
+  "to-shell",
+  "all",
+  "resume",
+  "help",
+  "json",
+  "live",
+]);
 
 export function parse(argv: readonly string[]): Args {
   const pos: string[] = [];

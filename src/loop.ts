@@ -2,6 +2,7 @@
 // that needs no decision, ask the lead the open questions, and record the run. It never merges,
 // never pushes, never closes a pane and never edits a lane record. See docs/hourly-loop.md.
 import { log } from "./backlog.ts";
+import { DEFAULT_CONCURRENCY, mapConcurrent } from "./concurrency.ts";
 import type { Deps } from "./harness.ts";
 import { tellLead } from "./inbox.ts";
 import { startLane } from "./lanes.ts";
@@ -28,28 +29,30 @@ async function ghState(d: Deps, kind: "pr" | "issue", repo: string, n: string): 
 }
 
 async function sync(d: Deps, run: LoopRun): Promise<void> {
-  for (const item of d.store.items()) {
+  const results = await mapConcurrent(d.store.items(), DEFAULT_CONCURRENCY, async (item) => {
+    const synced: string[] = [];
+    const findings: string[] = [];
     try {
       if (item.status === "running") {
         const lane = d.store.lane(item.id);
         if (lane?.status === "done") {
           item.status = "done";
           log(d, item, "done", "lane done");
-          run.synced.push(`${item.id} done (lane done)`);
+          synced.push(`${item.id} done (lane done)`);
         } else if (!lane || lane.status === "lost") {
           const why = lane ? "lane lost" : "lane record missing";
           item.status = "open";
           item.attempts += 1;
           if (item.attempts >= MAX_ATTEMPTS) item.decision = `${why} ${item.attempts} times; retry, re-brief or drop?`;
           log(d, item, "reopen", `${why}, attempt ${item.attempts}`);
-          run.synced.push(`${item.id} reopened (${why}, attempt ${item.attempts})`);
+          synced.push(`${item.id} reopened (${why}, attempt ${item.attempts})`);
         } else if (lane.status === "ready") {
           const m = lane.final?.evidence.map((e) => PR_RE.exec(e)).find(Boolean);
           if (m && (await ghState(d, "pr", m[1]!, m[2]!)) === "MERGED") {
             item.status = "done";
             log(d, item, "done", "PR merged");
-            run.synced.push(`${item.id} done (PR merged)`);
-            run.findings.push(`${item.id} READY and its PR merged: dori done ${item.id}`);
+            synced.push(`${item.id} done (PR merged)`);
+            findings.push(`${item.id} READY and its PR merged: dori done ${item.id}`);
           }
         }
       } else if (item.status === "open" && item.source) {
@@ -57,12 +60,17 @@ async function sync(d: Deps, run: LoopRun): Promise<void> {
         if ((await ghState(d, "issue", repo!, n!)) === "CLOSED") {
           item.status = "dropped";
           log(d, item, "drop", "source issue closed");
-          run.synced.push(`${item.id} dropped (${item.source} closed)`);
+          synced.push(`${item.id} dropped (${item.source} closed)`);
         }
       }
     } catch (e) {
-      run.findings.push(`gh: ${e instanceof Error ? e.message : String(e)}`);
+      findings.push(`gh: ${e instanceof Error ? e.message : String(e)}`);
     }
+    return { synced, findings };
+  });
+  for (const r of results) {
+    run.synced.push(...r.synced);
+    run.findings.push(...r.findings);
   }
 }
 

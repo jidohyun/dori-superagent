@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { runBuild } from "./builds.ts";
 import { runBacklog, runDuty, runLoop } from "./cli-loops.ts";
-import { status, up } from "./cli-up.ts";
+import { statusAsync, up } from "./cli-up.ts";
 import { done, ready, report, startLane } from "./lanes.ts";
 import { mergeGate, review } from "./gate.ts";
 import { need, one, parse, textOf, USAGE } from "./cli-args.ts";
@@ -159,7 +159,7 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
     case "build":
       return runBuild(d, a, x);
     case "status":
-      status(d);
+      await statusAsync(d, { json: one(a, "json") === "true", live: one(a, "live") === "true" });
       return 0;
     default:
       console.log(USAGE);

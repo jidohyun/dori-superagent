@@ -20,18 +20,26 @@ export async function reviewSandbox(d: Deps, repo: string, number: number, sha: 
     if (r.code !== 0) throw new Error(`${cmd} ${argv.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
     return r.stdout;
   };
+  const checkout = join(dir, "repo");
+  // gh's own login and host, so the fetch works wherever the gh calls above did (SSH-set-up gh, GitHub Enterprise).
+  const host = process.env["GH_HOST"] || "github.com";
+  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
+  const tasks = [
+    run("gh", ["pr", "view", String(number), "--repo", repo]),
+    run("gh", ["pr", "diff", String(number), "--repo", repo]),
+    (async (): Promise<void> => {
+      await run("git", ["init", "-q", checkout]);
+      await run("git", [...auth, "-C", checkout, "fetch", "-q", "--depth", "1", `https://${host}/${repo}.git`, sha]);
+      await run("git", ["-C", checkout, "checkout", "-q", "--detach", sha]);
+    })(),
+  ] as const;
   try {
-    writeFileSync(join(dir, "pr.md"), await run("gh", ["pr", "view", String(number), "--repo", repo]));
-    writeFileSync(join(dir, "pr.diff"), await run("gh", ["pr", "diff", String(number), "--repo", repo]));
-    const checkout = join(dir, "repo");
-    await run("git", ["init", "-q", checkout]);
-    // gh's own login and host, so the fetch works wherever the gh calls above did (SSH-set-up gh, GitHub Enterprise).
-    const host = process.env["GH_HOST"] || "github.com";
-    const auth = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
-    await run("git", [...auth, "-C", checkout, "fetch", "-q", "--depth", "1", `https://${host}/${repo}.git`, sha]);
-    await run("git", ["-C", checkout, "checkout", "-q", "--detach", sha]);
+    const [prMd, prDiff] = await Promise.all(tasks);
+    writeFileSync(join(dir, "pr.md"), prMd);
+    writeFileSync(join(dir, "pr.diff"), prDiff);
     return dir;
   } catch (e) {
+    await Promise.allSettled(tasks);
     rmSync(dir, { recursive: true, force: true });
     throw e;
   }
