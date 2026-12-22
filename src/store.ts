@@ -73,7 +73,8 @@ export class Store {
   /** Writes `paneId`/`tabId` from `sessionRef` beside it, so an older binary still reads the record. */
   saveLane(lane: Lane): void {
     const { id, container } = lane.sessionRef;
-    this.writeJson(join(this.root, "lanes", `${safeSegment(lane.key)}.json`), { ...lane, paneId: id, tabId: container ?? "" });
+    const file = join(this.root, "lanes", `${safeSegment(lane.key)}.json`);
+    this.writeJson(file, { ...lane, paneId: id, tabId: container ?? "" });
   }
 
   lanes(): Lane[] {

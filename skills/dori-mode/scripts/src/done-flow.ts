@@ -72,12 +72,9 @@ export const discoverWorktrees = async (
   const claimedBySibling = (name: string) =>
     siblingKeys.some(
       (other) =>
-        other !== lane.key &&
-        other.length > lane.key.length &&
-        (name === other || name.startsWith(`${other}-`)),
+        other !== lane.key && other.length > lane.key.length && (name === other || name.startsWith(`${other}-`)),
     );
-  const ours = (name: string) =>
-    name === lane.key || (name.startsWith(`${lane.key}-`) && !claimedBySibling(name));
+  const ours = (name: string) => name === lane.key || (name.startsWith(`${lane.key}-`) && !claimedBySibling(name));
   for (const root of new Set([lane.cwd ?? "", ...extraRoots].filter(Boolean))) {
     const r = await run(["git", "-C", root, "worktree", "list", "--porcelain"]);
     if (r.code !== 0) continue;

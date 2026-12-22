@@ -2,7 +2,9 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { runBuild } from "./builds.ts";
+import { runFleet } from "./cli-fleet.ts";
 import { runBacklog, runDuty, runLoop } from "./cli-loops.ts";
+import { runModel } from "./cli-models.ts";
 import { runNote } from "./cli-notes.ts";
 import { statusAsync, up } from "./cli-up.ts";
 import { runVault } from "./cli-vault.ts";
@@ -40,6 +42,8 @@ const COMMANDS = new Set([
   "build",
   "note",
   "vault",
+  "fleet",
+  "model",
 ]);
 
 /** Prints the line for a delivery that did not land now and returns the exit code: HELD 3, everything else 0. */
@@ -166,6 +170,10 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return runNote(d, a, x);
     case "vault":
       return runVault(d, a, x);
+    case "fleet":
+      return runFleet(d, a, x);
+    case "model":
+      return runModel(d, a, x);
     case "status":
       await statusAsync(d, { json: one(a, "json") === "true", live: one(a, "live") === "true" });
       return 0;

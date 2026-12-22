@@ -141,6 +141,8 @@ describe("loop + gate + review-sandbox concurrency", () => {
 
     const { d } = setupHarness();
     const exec = async (cmd: string, argv: readonly string[]) => {
+      if (cmd === "gh" && argv[1] === "view" && argv.includes("--json"))
+        return ok(JSON.stringify({ headRefOid: head }));
       if (cmd === "gh" && argv[1] === "view") {
         overlap.arrive();
         await viewGate.promise;
