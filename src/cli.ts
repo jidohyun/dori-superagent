@@ -16,6 +16,7 @@ import { ConfigError, hooksSettled } from "./hooks.ts";
 import { send, type SendResult } from "./inbox.ts";
 import { dropQueued, inboxList, releaseHeld, sendToShell } from "./inbox-held.ts";
 import { Refusal } from "./refusal.ts";
+import { WORK_PROFILES, type WorkProfile } from "./models.ts";
 import { runMigrate } from "./migrate.ts";
 import { refText } from "./refs.ts";
 import { ConfigError as RuntimeConfigError, RuntimeChoiceError } from "./runtime/select.ts";
@@ -88,13 +89,33 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
     case "start": {
       const cwd = one(a, "cwd");
       const workspace = one(a, "workspace");
+      const model = one(a, "model");
+      const rawProfile = one(a, "profile");
+      if (rawProfile !== undefined && !(WORK_PROFILES as readonly string[]).includes(rawProfile)) {
+        throw new Refusal(`--profile must be one of ${WORK_PROFILES.join(", ")}`);
+      }
+      const profile = rawProfile as WorkProfile | undefined;
+      const machine = one(a, "machine");
+      const fleetTag = one(a, "fleet-tag");
+      const vaultProxy = one(a, "vault-proxy") === "true";
       const brief = need(one(a, "brief"), "--brief");
       requirePlacement(brief);
       const lane = await startLane(d, need(x, "lane key"), brief, {
         ...(cwd !== undefined ? { cwd } : {}),
         ...(workspace !== undefined ? { group: workspace } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(profile !== undefined ? { profile } : {}),
+        ...(machine !== undefined ? { machine } : {}),
+        ...(fleetTag !== undefined ? { fleetTag } : {}),
+        ...(vaultProxy ? { vaultProxy: true } : {}),
       });
-      console.log(`STARTED ${lane.key} pane=${refText(lane.sessionRef)} brief=${lane.brief}`);
+      const suffix = [
+        ...(lane.machine ? [`machine=${lane.machine}`] : []),
+        ...(lane.model ? [`model=${lane.model}`] : []),
+      ].join(" ");
+      console.log(
+        `STARTED ${lane.key} pane=${refText(lane.sessionRef)} brief=${lane.brief}${suffix ? ` ${suffix}` : ""}`,
+      );
       return 0;
     }
     case "report": {

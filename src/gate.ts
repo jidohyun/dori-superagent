@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { prompt, type Deps } from "./harness.ts";
 import { Refusal } from "./refusal.ts";
 import { loadHooks, substitute } from "./hooks.ts";
+import { runWithModelFallback } from "./model-dispatch.ts";
 import { REVIEWER_TOOLS, reviewSandbox } from "./review-sandbox.ts";
 import { scanVerdicts } from "./verdict.ts";
 import type { MergeOutcome } from "./telemetry.ts";
@@ -53,11 +54,24 @@ export async function review(
     const vars = { pr: pr.id, repo: pr.repo, number: String(pr.number), sha };
     const text = prompt("review.md", vars);
     // The built-in reviewer reads its own throwaway checkout with read-only tools; a hook is the operator's own command.
-    if (!hook) sandbox = await reviewSandbox(d, pr.repo, pr.number, sha);
-    const [cmd, ...argv] = hook
-      ? substitute(hook, { ...vars, text })
-      : [d.agentCmd, "-p", "--no-session", "--tools", REVIEWER_TOOLS, ...(model ? ["--model", model] : []), text];
-    const res = await d.exec(cmd ?? d.agentCmd, argv, sandbox ? { cwd: sandbox } : undefined);
+    let res: { readonly code: number; readonly stdout: string; readonly stderr: string };
+    let usedModel: string | undefined;
+    if (hook) {
+      const [cmd, ...argv] = substitute(hook, { ...vars, text });
+      res = await d.exec(cmd ?? d.agentCmd, argv);
+    } else {
+      sandbox = await reviewSandbox(d, pr.repo, pr.number, sha);
+      const execOpts = sandbox ? { cwd: sandbox } : undefined;
+      const run = await runWithModelFallback(d, { ...(model ? { explicit: model } : {}), profile: "deep" }, (picked) =>
+        d.exec(
+          d.agentCmd,
+          ["-p", "--no-session", "--tools", REVIEWER_TOOLS, ...(picked.model ? ["--model", picked.model] : []), text],
+          execOpts,
+        ),
+      );
+      res = run.result;
+      usedModel = run.model;
+    }
     const scan = scanVerdicts(res.stdout);
     if (res.code !== 0 || scan.kind !== "verdict") {
       const name = `${pr.id.replaceAll("/", "__").replace("#", "_")}@${sha}-${randomUUID()}.noverdict.txt`;
@@ -76,7 +90,7 @@ export async function review(
       pr: pr.id,
       sha,
       verdict,
-      model: hook ? "hook" : (model ?? "default"),
+      model: hook ? "hook" : (usedModel ?? model ?? "default"),
       at: d.now(),
       summary: res.stdout.trim().slice(-4000),
     });

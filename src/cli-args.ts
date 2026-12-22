@@ -4,7 +4,8 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
 
   dori up [--cwd DIR]                         open lead, duty, duty loop and hourly loop sessions
   dori role <lead|duty> [REF]                 register a session (w1:p3, herdr:w1:p3, hc:t7) as lead or duty (default: this one)
-  dori start <key> --brief FILE [--cwd DIR]   open a lane: new tab, omo session, brief + lane rules
+  dori start <key> --brief FILE [--cwd DIR] [--model M] [--profile P] [--machine M] [--fleet-tag T] [--vault-proxy]
+                                              open a lane: new tab, omo session, brief + lane rules
   dori report <key> --text T [--status working|waiting]
   dori ready <key> --text T --evidence LINK [--evidence LINK ...]
   dori send <lead|duty|key|pane> --text T     deliver now, or queue until the pane's agent is idle
@@ -78,6 +79,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "watch-memory",
   "local",
   "disabled",
+  "vault-proxy",
 ]);
 
 export function parse(argv: readonly string[]): Args {

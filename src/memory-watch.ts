@@ -3,6 +3,7 @@ import { type Deps, prompt } from "./harness.ts";
 import { loadHooks, substitute } from "./hooks.ts";
 import { send } from "./inbox.ts";
 import { type MemoryNote, notesForContext, readNudges, recordNudge } from "./memory-notes.ts";
+import { runWithModelFallback } from "./model-dispatch.ts";
 import { Refusal } from "./refusal.ts";
 import { KEY_RE, type Lane } from "./store-types.ts";
 
@@ -166,6 +167,19 @@ function selectLanes(d: Deps, laneKey?: string): Lane[] {
   return d.store.lanes().filter((l) => (l.status === "working" || l.status === "waiting") && l.migration !== true);
 }
 
+async function runWatcher(d: Deps, vars: { key: string; notes: string; context: string }, explicit?: string) {
+  const hook = loadHooks(d.store.root).memoryWatcher;
+  if (hook) {
+    const [cmd, ...argv] = substitute(hook, vars);
+    return d.exec(cmd ?? d.agentCmd, argv);
+  }
+  const text = prompt("memory-watch.md", vars);
+  const run = await runWithModelFallback(d, { ...(explicit ? { explicit } : {}), profile: "fast" }, (p) =>
+    d.exec(d.agentCmd, ["-p", "--no-session", "--tools", "", ...(p.model ? ["--model", p.model] : []), text]),
+  );
+  return run.result;
+}
+
 async function evaluateCandidates(
   d: Deps,
   lane: Lane,
@@ -177,20 +191,8 @@ async function evaluateCandidates(
     return { matches: candidates.map((n) => ({ noteId: n.id, nudge: collapseWs(n.body).slice(0, RULES_NUDGE_CAP) })) };
   }
   const notes = formatNotesBlock(candidates);
-  const hook = loadHooks(d.store.root).memoryWatcher;
-  const model = (opts?.model ?? process.env["DORI_WATCHER_MODEL"])?.trim() || undefined;
-  const [cmd, ...argv] = hook
-    ? substitute(hook, { key: lane.key, notes, context })
-    : [
-        d.agentCmd,
-        "-p",
-        "--no-session",
-        "--tools",
-        "",
-        ...(model ? ["--model", model] : []),
-        prompt("memory-watch.md", { key: lane.key, notes, context }),
-      ];
-  const res = await d.exec(cmd ?? d.agentCmd, argv);
+  const explicit = (opts?.model ?? process.env["DORI_WATCHER_MODEL"])?.trim() || undefined;
+  const res = await runWatcher(d, { key: lane.key, notes, context }, explicit);
   if (res.code !== 0) {
     const why = res.stderr.trim() ? `: ${firstLine(res.stderr)}` : "";
     return { skip: `${lane.key}: watcher exited ${res.code}${why}` };
