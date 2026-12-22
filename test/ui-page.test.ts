@@ -4,32 +4,55 @@ import { parse, USAGE } from "../src/cli-args.ts";
 import { renderUiPage } from "../src/ui-page.ts";
 import { setup } from "./harness-setup.ts";
 
-test("renderUiPage renders Sisyphus Labs / dori.bot Operations Ledger design tokens and structure", () => {
+test("renderUiPage renders Sisyphus Labs / dori.bot / doriterm craft tokens and structure", () => {
   const html = renderUiPage("tok-abc-123");
-  expect(html).toContain("#fbfaf7");
-  expect(html).toContain("#0f0e0d");
-  expect(html).toContain("#2f5fc4");
-  expect(html).toContain("#9fb4e6");
-  expect(html).toContain("data-theme");
-  expect(html).toContain("radial-gradient");
-  expect(html).toContain("tabular-nums");
-  expect(html).toContain(".skeleton");
-  expect(html).toContain('class="skeleton"');
-  expect(html).toContain(".st");
-  expect(html).toContain('<meta name="dori-token" content="tok-abc-123">');
+  for (const token of [
+    "#fbfaf7",
+    "#0f0e0d",
+    "#2f5fc4",
+    "#9fb4e6",
+    "--shadow-frame",
+    "--term-bg",
+    "data-theme",
+    "radial-gradient",
+    "tabular-nums",
+    ".skeleton",
+    'class="skeleton"',
+    ".st",
+    "DoriViz",
+    "dori_ui_theme",
+    '<meta name="dori-token" content="tok-abc-123">',
+  ]) {
+    expect(html).toContain(token);
+  }
   for (const choice of ["system", "light", "dark"]) {
     expect(html).toContain(`data-theme-choice="${choice}"`);
   }
-  expect(html).toContain("dori_ui_theme");
-  for (const id of ["cnt-lanes", "cnt-fleet", "cnt-models", "cnt-notes", "cnt-vault", "cnt-audit"]) {
-    expect(html).toContain(id);
-  }
-  for (const id of ["tb-lanes", "tb-fleet", "tb-models", "tb-notes", "tb-vault", "tb-audit"]) {
+  for (const id of [
+    "mesh-svg",
+    "term-feed",
+    "drawer",
+    "cmdk",
+    "toasts",
+    "refresh-rail",
+    "cnt-lanes",
+    "cnt-fleet",
+    "cnt-models",
+    "cnt-notes",
+    "cnt-vault",
+    "cnt-audit",
+    "tb-lanes",
+    "tb-fleet",
+    "tb-models",
+    "tb-notes",
+    "tb-vault",
+    "tb-audit",
+  ]) {
     expect(html).toContain(`id="${id}"`);
   }
-  expect(html).toContain("empty-cell");
-  expect(html).toContain("empty-title");
-  expect(html).toContain("empty-cmd");
+  for (const cls of ["empty-cell", "empty-title", "empty-cmd"]) {
+    expect(html).toContain(cls);
+  }
 });
 
 test("renderUiPage enforces taste rules: zero spinners, zero emojis, zero pill badges, zero em dashes", () => {
