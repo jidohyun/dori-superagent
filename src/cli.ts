@@ -23,6 +23,7 @@ import { ConfigError as RuntimeConfigError, RuntimeChoiceError } from "./runtime
 import { parseRef } from "./runtime/types.ts";
 import { requirePlacement } from "./placement.ts";
 import type { Role } from "./store-types.ts";
+import { startUiServer } from "./ui-server.ts";
 
 const COMMANDS = new Set([
   "up",
@@ -45,6 +46,7 @@ const COMMANDS = new Set([
   "vault",
   "fleet",
   "model",
+  "ui",
 ]);
 
 /** Prints the line for a delivery that did not land now and returns the exit code: HELD 3, everything else 0. */
@@ -195,6 +197,25 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return runFleet(d, a, x);
     case "model":
       return runModel(d, a, x);
+    case "ui": {
+      const rawPort = one(a, "port");
+      if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) {
+        throw new Refusal(`--port must be an integer between 0 and 65535, got ${rawPort}`);
+      }
+      const handle = startUiServer(d, rawPort !== undefined ? { port: Number(rawPort) } : {});
+      console.log(`UI_READY url=${handle.url}/?token=${handle.token}`);
+      await new Promise<void>((res) => {
+        const stop = () => {
+          process.off("SIGINT", stop);
+          process.off("SIGTERM", stop);
+          res();
+        };
+        process.on("SIGINT", stop);
+        process.on("SIGTERM", stop);
+      });
+      handle.stop();
+      return 0;
+    }
     case "status":
       await statusAsync(d, { json: one(a, "json") === "true", live: one(a, "live") === "true" });
       return 0;

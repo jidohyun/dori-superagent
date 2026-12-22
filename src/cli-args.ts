@@ -54,6 +54,7 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
   dori fleet list [--json] | remove <name> | probe [--tag T] [--json] | pick [--tag T] [--json]
   dori model add <id> --provider P --model M [--base-url URL] [--vault-secret SID] [--effort E] [--profile P] [--json]
   dori model list [--json] | remove <id> | order <ids> | enable <id> | disable <id> | cooldown <id> --seconds S | clear <id> | resolve [--profile P] [--json]
+  dori ui [--port N] [--no-open]
   dori status [--json] [--live]
 
 --text may be omitted to read the message from stdin.
@@ -80,6 +81,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "local",
   "disabled",
   "vault-proxy",
+  "no-open",
 ]);
 
 export function parse(argv: readonly string[]): Args {
