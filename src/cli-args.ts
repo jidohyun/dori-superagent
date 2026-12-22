@@ -14,7 +14,8 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
   dori inbox resend <pane|role|key> <index>   release a held entry: the next flush delivers it
   dori inbox drop <pane|role|key> <index>     throw away a queued entry: it never reached the pane and never will
                   [--all]                     throw away every queued entry of the inbox; held and typed entries stay
-  dori duty [--once] [--interval SECONDS]     flush inboxes, nudge idle lanes, escalate, detect lost lanes
+  dori duty [--once] [--interval SECONDS] [--watch-memory] [--rules-only]
+                                              flush inboxes, nudge idle lanes, escalate, detect lost lanes
   dori duty stop [--text WHY] | resume | status   kill switch
   dori loop [--once] [--interval S] [--max-lanes N] [--max-starts N] [--max-load L] [--force]
                                               hourly: sync backlog, audit missed work, start the next item, ask decisions
@@ -36,6 +37,13 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
                                               hand a build to the owner: download privately into
                                               MACHINE's Downloads and check sha256; refused without a complete
                                               pass for the same version, commit, platform and artifact sha256
+  dori note add <id> [--text T] [--scope global|repo:<name>|lane:<key>] [--tags a,b] [--json]
+                                              store or update a memory note
+  dori note list [--scope S] [--all] [--json] list active (or all) memory notes
+  dori note show <id> [--json]                show a memory note
+  dori note retire <id>                       retire a memory note
+  dori note watch [--lane K] [--model M] [--rules-only] [--dry-run] [--json]
+                                              match memory notes against open lanes and nudge when relevant
   dori status [--json] [--live]
 
 --text may be omitted to read the message from stdin.
@@ -57,6 +65,8 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "help",
   "json",
   "live",
+  "rules-only",
+  "watch-memory",
 ]);
 
 export function parse(argv: readonly string[]): Args {
