@@ -23,12 +23,11 @@ import { ConfigError as RuntimeConfigError, RuntimeChoiceError } from "./runtime
 import { parseRef } from "./runtime/types.ts";
 import { requirePlacement } from "./placement.ts";
 import type { Role } from "./store-types.ts";
-import { startUiServer } from "./ui-server.ts";
 
 const COMMANDS = new Set(
   (
     "up role start report ready send inbox duty review merge done " +
-    "status loop backlog migrate build note vault fleet model ui"
+    "status loop backlog migrate build note vault fleet model"
   ).split(" "),
 );
 
@@ -180,35 +179,6 @@ export async function main(argv: readonly string[], d: Deps = defaultDeps()): Pr
       return runFleet(d, a, x);
     case "model":
       return runModel(d, a, x);
-    case "ui": {
-      const rawPort = one(a, "port");
-      if (rawPort !== undefined && (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535)) {
-        throw new Refusal(`--port must be an integer between 0 and 65535, got ${rawPort}`);
-      }
-      const handle = startUiServer(d, rawPort !== undefined ? { port: Number(rawPort) } : {});
-      const uiUrl = `${handle.url}/?token=${handle.token}`;
-      console.log(`UI_READY url=${uiUrl}`);
-      if (one(a, "no-open") !== "true" && process.env["DORI_UI_NO_OPEN"] !== "1") {
-        try {
-          Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", uiUrl], {
-            stdout: "ignore",
-            stderr: "ignore",
-            stdin: "ignore",
-          });
-        } catch {}
-      }
-      await new Promise<void>((res) => {
-        const stop = () => {
-          process.off("SIGINT", stop);
-          process.off("SIGTERM", stop);
-          res();
-        };
-        process.on("SIGINT", stop);
-        process.on("SIGTERM", stop);
-      });
-      handle.stop();
-      return 0;
-    }
     case "status":
       await statusAsync(d, { json: one(a, "json") === "true", live: one(a, "live") === "true" });
       return 0;
