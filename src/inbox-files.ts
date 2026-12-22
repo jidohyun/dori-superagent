@@ -10,15 +10,22 @@ import type { QueuedMessage } from "./store-types.ts";
 // entries an older writer still appends to the old file are merged into it by the next flush.
 
 const HC_PREFIX = "hc--";
+const OMO_PREFIX = "omo-host--";
 const SUFFIX = ".jsonl";
 
 export function inboxFile(root: string, ref: SessionRef): string {
-  const name = ref.runtime === "herdr" ? ref.id.replaceAll(":", "_") : `${HC_PREFIX}${ref.id}`;
+  const name =
+    ref.runtime === "herdr"
+      ? ref.id.replaceAll(":", "_")
+      : ref.runtime === "omo-host"
+        ? `${OMO_PREFIX}${ref.id}`
+        : `${HC_PREFIX}${ref.id}`;
   return join(root, "inbox", `${name}${SUFFIX}`);
 }
 
 function refOfFile(name: string): SessionRef {
   const stem = name.slice(0, -SUFFIX.length);
+  if (stem.startsWith(OMO_PREFIX)) return { runtime: "omo-host", id: stem.slice(OMO_PREFIX.length) };
   return stem.startsWith(HC_PREFIX)
     ? { runtime: "hc", id: stem.slice(HC_PREFIX.length) }
     : { runtime: "herdr", id: stem.replaceAll("_", ":") };

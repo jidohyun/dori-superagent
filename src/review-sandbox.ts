@@ -23,6 +23,16 @@ export async function reviewSandbox(d: Deps, repo: string, number: number, sha: 
   try {
     writeFileSync(join(dir, "pr.md"), await run("gh", ["pr", "view", String(number), "--repo", repo]));
     writeFileSync(join(dir, "pr.diff"), await run("gh", ["pr", "diff", String(number), "--repo", repo]));
+    // gh pr view/diff read the PR's mutable head, not `sha`; re-check headRefOid so pr.diff never disagrees with repo/.
+    const afterOut = JSON.parse(
+      await run("gh", ["pr", "view", String(number), "--repo", repo, "--json", "headRefOid"]),
+    ) as { headRefOid?: unknown };
+    const after = String(afterOut.headRefOid ?? "");
+    if (after !== sha) {
+      throw new Error(
+        `PR ${repo}#${number} head moved from ${sha.slice(0, 12)} to ${after.slice(0, 12)} while fetching review diff`,
+      );
+    }
     const checkout = join(dir, "repo");
     await run("git", ["init", "-q", checkout]);
     // gh's own login and host, so the fetch works wherever the gh calls above did (SSH-set-up gh, GitHub Enterprise).

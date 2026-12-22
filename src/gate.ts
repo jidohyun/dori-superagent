@@ -10,9 +10,16 @@ import type { MergeOutcome } from "./telemetry.ts";
 
 export type PrRef = { repo: string; number: number; id: string };
 
+const REPO_SEG = /^(?!-)(?!\.{1,2}$)[\w.-]+$/;
+
+export function isRepoName(repo: string): boolean {
+  const parts = repo.split("/");
+  return parts.length === 2 && parts.every((p) => REPO_SEG.test(p));
+}
+
 export function parsePr(s: string): PrRef {
-  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(s);
-  if (!m) throw new Refusal(`PR must look like owner/repo#123, got ${s}`);
+  const m = /^([^#\s]+)#(\d+)$/.exec(s);
+  if (!m || !isRepoName(m[1]!)) throw new Refusal(`PR must look like owner/repo#123, got ${s}`);
   return { repo: m[1]!, number: Number(m[2]), id: s };
 }
 
