@@ -36,6 +36,11 @@ export const USAGE = `dori - a proactive multi-session harness on herdr or hc + 
                                               hand a build to the owner: download privately into
                                               MACHINE's Downloads and check sha256; refused without a complete
                                               pass for the same version, commit, platform and artifact sha256
+  dori vault set <id> --origin ORIGIN [--origin ...] [--path /p] [--kind api-key|token|sign-in|note]
+                 [--label L] [--header H] [--prefix P] [--value-env VAR] [--json]
+  dori vault list [--all] [--json] | grant <id> --origin ORIGIN [--path /p] [--json] | revoke <id> [--json]
+  dori vault audit [--limit N] [--json] | proxy [--json]
+  dori vault fetch <id> <url> [--method M] [--header "K: V"] [--data BODY] [--json]
   dori status
 
 --text may be omitted to read the message from stdin.
@@ -47,7 +52,16 @@ export type Args = { pos: string[]; flags: Map<string, string[]> };
 
 // Flags that never take a value. Every other flag takes the next argument verbatim, even one starting with "--", so a
 // relayed value such as `--from "$SENDER"` or `--text "$MSG"` can never turn into a flag like --to-shell (#66).
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["once", "force", "dry-run", "to-shell", "all", "resume", "help"]);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+  "once",
+  "force",
+  "dry-run",
+  "to-shell",
+  "all",
+  "resume",
+  "help",
+  "json",
+]);
 
 export function parse(argv: readonly string[]): Args {
   const pos: string[] = [];
