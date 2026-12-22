@@ -28,6 +28,8 @@ type Counted = { readonly id: string; readonly has_unreads?: boolean; readonly m
 
 export type InboundOptions = SlackIdentity & {
   readonly threadsViewLimit?: number;
+  /** When set, only messages authored by one of these Slack user IDs are emitted. */
+  readonly allowedUsers?: ReadonlySet<string>;
   /** Told when a call is skipped because this token cannot make it; the caller decides how often to repeat it. */
   readonly warn?: (message: string) => void;
 };
@@ -106,7 +108,8 @@ export const pollSlackInbound = async (
     seen.add(k);
     out.push(i);
   };
-  const fromOthers = (m: Msg) => fromOtherSlackIdentity(m, opts);
+  const fromOthers = (m: Msg) =>
+    fromOtherSlackIdentity(m, opts) && (opts.allowedUsers === undefined || (!!m.user && opts.allowedUsers.has(m.user)));
 
   const limit = opts.threadsViewLimit ?? 20;
   const view = (await userTokenOnly(
